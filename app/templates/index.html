@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DevInsight AI</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">D</span><div><strong>DevInsight</strong><small>CODE INTELLIGENCE</small></div></div>
+      <div class="side-label">WORKSPACE</div>
+      <button class="nav-item active" data-tab="analyze">⌘ &nbsp; Code analysis</button>
+      <button class="nav-item" data-tab="repository">▤ &nbsp; Repository</button>
+      <button class="nav-item" data-tab="history">◷ &nbsp; History</button>
+      <div class="sidebar-bottom"><span class="status-dot"></span> Local workspace <small>v1.0.0</small></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div><span class="eyebrow">AI-POWERED SOFTWARE ENGINEERING</span><h1>Code intelligence workspace</h1></div><a class="api-link" href="/docs" target="_blank">API Docs ↗</a></header>
+      <section id="tab-analyze" class="tab-panel">
+        <div class="intro"><div><h2>Understand your code. Find what matters.</h2><p>Review Python code with static analysis, Gemini and repository-aware retrieval.</p></div><span class="pill">● Gemini-assisted</span></div>
+        <div class="card editor-card">
+          <div class="card-head"><div><strong>Code input</strong><span class="muted">Paste a Python snippet to begin</span></div><span class="language">PYTHON</span></div>
+          <label for="filename">File name</label><input id="filename" value="snippet.py" maxlength="250">
+          <label for="focus">Review focus</label><select id="focus"><option value="general">General review</option><option value="bugs">Bug detection</option><option value="security">Security review</option><option value="performance">Performance</option><option value="maintainability">Maintainability</option></select>
+          <label for="code">Source code</label><textarea id="code" spellcheck="false" placeholder="def calculate_total(items):&#10;    total = 0&#10;    for item in items:&#10;        total += item.price&#10;    return total"></textarea>
+          <div class="editor-footer"><span class="muted">Code is parsed, never executed.</span><button id="analyzeBtn" class="primary">✦ Analyze code</button></div>
+        </div>
+        <div id="result" class="result hidden"></div>
+      </section>
+      <section id="tab-repository" class="tab-panel hidden">
+        <div class="intro"><div><h2>Repository intelligence</h2><p>Upload a ZIP archive to index Python files and enable codebase-aware analysis.</p></div></div>
+        <div class="card">
+          <h3>Index a repository</h3><label for="projectName">Project name</label><input id="projectName" placeholder="My Python project">
+          <label for="zipFile">Repository ZIP</label><input id="zipFile" type="file" accept=".zip">
+          <button id="uploadBtn" class="primary">Upload and index</button><p id="uploadStatus" class="muted"></p>
+        </div>
+        <div class="card"><h3>Indexed projects</h3><div id="projectsList" class="muted">Loading projects…</div></div>
+      </section>
+      <section id="tab-history" class="tab-panel hidden">
+        <div class="intro"><div><h2>Investigation history</h2><p>Previously completed code reviews.</p></div></div>
+        <div class="card"><div id="historyList" class="muted">Loading history…</div></div>
+      </section>
+      <footer>DevInsight AI <span>Built for responsible, evidence-based code intelligence.</span></footer>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

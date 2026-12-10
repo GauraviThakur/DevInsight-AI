@@ -1,0 +1,41 @@
+"""HTTP endpoints for snippet and repository code analysis."""
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from app.db.session import get_db
+from app.schemas.analysis import AnalyzeRequest
+from app.services.analysis_service import run_analysis
+from app.services.gemini_service import GeminiService
+
+router = APIRouter(prefix="/api", tags=["analysis"])
+
+
+@router.post("/analyze")
+def analyze_snippet(payload: AnalyzeRequest, db: Session = Depends(get_db)):
+    """Analyze pasted Python code and return a persisted investigation report."""
+    gemini = GeminiService()
+    try:
+        record, report = run_analysis(db, payload.code, payload.filename, payload.focus, gemini, payload.project_id)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Analysis failed: {type(exc).__name__}") from exc
+    return {"analysis_id": record.id, **report}
+
+
+@router.get("/analyses")
+def list_analyses(limit: int = 20, db: Session = Depends(get_db)):
+    """Return the latest analysis records."""
+    from sqlalchemy import select
+    from app.models.entities import Analysis
+    safe_limit = max(1, min(limit, 100))
+    records = db.scalars(select(Analysis).order_by(Analysis.created_at.desc()).limit(safe_limit)).all()
+    return [{"id": item.id, "source_name": item.source_name, "status": item.status, "created_at": item.created_at} for item in records]
+
+
+@router.get("/analyses/{analysis_id}")
+def get_analysis(analysis_id: int, db: Session = Depends(get_db)):
+    """Return a previously persisted analysis report."""
+    from app.models.entities import Analysis
+    record = db.get(Analysis, analysis_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Analysis not found.")
+    return {"analysis_id": record.id, "source_name": record.source_name, "created_at": record.created_at, **record.report}

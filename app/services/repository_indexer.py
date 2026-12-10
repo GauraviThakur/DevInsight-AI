@@ -1,0 +1,95 @@
+"""Secure ZIP ingestion and Python code chunk extraction."""
+
+import ast
+import io
+import zipfile
+from pathlib import PurePosixPath
+from sqlalchemy.orm import Session
+from app.core.config import get_settings
+from app.models.entities import Project, CodeChunk
+from app.services.gemini_service import GeminiService
+
+ALLOWED_SUFFIXES = {".py"}
+IGNORED_PARTS = {".git", ".venv", "venv", "__pycache__", "node_modules", "dist", "build"}
+
+
+def _safe_zip_path(name: str) -> bool:
+    """Return true only for relative paths that do not escape the project root."""
+    path = PurePosixPath(name.replace("\\", "/"))
+    return not path.is_absolute() and ".." not in path.parts and not any(part in IGNORED_PARTS for part in path.parts)
+
+
+def _extract_chunks(source: str, file_path: str) -> list[dict]:
+    """Split Python source into class/function chunks, falling back to file chunks."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return [{"symbol": "module (syntax error)", "content": source[:12000]}] if source.strip() else []
+
+    chunks = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            start = node.lineno
+            end = getattr(node, "end_lineno", start)
+            lines = source.splitlines()
+            snippet = "\n".join(lines[start - 1:end])
+            chunks.append({"symbol": getattr(node, "name", "symbol"), "content": snippet[:12000]})
+    if not chunks and source.strip():
+        chunks.append({"symbol": "module", "content": source[:12000]})
+    return chunks
+
+
+def index_zip_project(db: Session, archive_bytes: bytes, project_name: str, gemini: GeminiService) -> Project:
+    """Validate a ZIP archive, parse Python files and store chunks and embeddings.
+
+    Uploaded source is never extracted to disk or executed.
+    """
+    settings = get_settings()
+    if len(archive_bytes) > settings.max_upload_mb * 1024 * 1024:
+        raise ValueError(f"Upload exceeds the {settings.max_upload_mb} MB limit.")
+
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(archive_bytes))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("The uploaded file is not a valid ZIP archive.") from exc
+
+    project = Project(name=project_name[:160], description="Indexed Python source repository")
+    db.add(project)
+    db.flush()
+
+    accepted = 0
+    for info in archive.infolist():
+        if info.is_dir() or not _safe_zip_path(info.filename):
+            continue
+        path = PurePosixPath(info.filename)
+        if path.suffix.lower() not in ALLOWED_SUFFIXES:
+            continue
+        if info.file_size > 1_000_000:
+            continue
+        if accepted >= settings.max_files_per_project:
+            break
+        raw = archive.read(info)
+        source = raw.decode("utf-8", errors="replace")
+        for chunk in _extract_chunks(source, str(path)):
+            vector = None
+            if gemini.is_configured:
+                try:
+                    vector = gemini.embed(chunk["content"][:8000])
+                except Exception:
+                    # Indexing remains useful even if the embedding provider is unavailable.
+                    vector = None
+            db.add(CodeChunk(
+                project_id=project.id,
+                file_path=str(path),
+                symbol=chunk["symbol"],
+                content=chunk["content"],
+                embedding=vector,
+            ))
+        accepted += 1
+
+    if accepted == 0:
+        db.rollback()
+        raise ValueError("No eligible Python (.py) source files were found in the ZIP.")
+    db.commit()
+    db.refresh(project)
+    return project
