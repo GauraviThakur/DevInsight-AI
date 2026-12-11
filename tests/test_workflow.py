@@ -45,6 +45,35 @@ class ConfiguredFakeGemini:
         """
 
 
+class MalformedFindingsGemini:
+    """Fake Gemini adapter that returns malformed finding entries."""
+
+    is_configured = True
+
+    def generate(self, prompt: str) -> str:
+        """Return a review containing both valid and invalid findings."""
+        return """
+        {
+            "summary": "Review completed.",
+            "findings": [
+                null,
+                "Invalid finding",
+                {
+                    "title": "Potential reliability issue",
+                    "severity": "medium",
+                    "category": "reliability",
+                    "explanation": "A possible runtime issue.",
+                    "recommendation": "Add validation.",
+                    "line": 2
+                }
+            ],
+            "suggested_code": "",
+            "tests": [],
+            "limitations": []
+        }
+        """
+
+
 def test_workflow_returns_static_report_without_api_key():
     """Verify the graph completes when Gemini is not configured."""
     report = investigate_code(
@@ -118,3 +147,25 @@ def test_workflow_preserves_same_issue_on_different_lines():
 
     assert len(docstring_findings) == 2
     assert {finding["line"] for finding in docstring_findings} == {1, 4}
+
+
+def test_workflow_ignores_malformed_ai_findings():
+    """Verify malformed AI findings do not crash the workflow."""
+    report = investigate_code(
+        "def hello():\n    return 'hi'\n",
+        "demo.py",
+        "general",
+        MalformedFindingsGemini(),
+    )
+
+    ai_finding = [
+        finding
+        for finding in report["findings"]
+        if finding["title"] == "Potential reliability issue"
+    ]
+
+    assert len(ai_finding) == 1
+    assert all(
+        isinstance(finding, dict)
+        for finding in report["findings"]
+    )

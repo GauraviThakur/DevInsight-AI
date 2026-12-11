@@ -4,10 +4,10 @@
 import json
 from typing import TypedDict
 
-from langgraph.graph import StateGraph, END
+from langgraph.graph import END, StateGraph
 
-from app.services.static_analyzer import analyze_python_source
 from app.services.gemini_service import GeminiService
+from app.services.static_analyzer import analyze_python_source
 
 
 class InvestigationState(TypedDict, total=False):
@@ -45,9 +45,14 @@ def _extract_json(text: str) -> dict:
         }
 
     try:
-        return json.loads(cleaned[start:end + 1])
+        result = json.loads(cleaned[start:end + 1])
 
-    except json.JSONDecodeError:
+        if not isinstance(result, dict):
+            raise ValueError("Model response must be a JSON object.")
+
+        return result
+
+    except (json.JSONDecodeError, ValueError):
         return {
             "summary": cleaned[:3000],
             "findings": [],
@@ -106,6 +111,7 @@ def _deduplicate_findings(
             not title
             or not category
             or not isinstance(line, int)
+            or isinstance(line, bool)
         ):
             combined_findings.append(finding)
             continue
@@ -221,7 +227,13 @@ Python source (untrusted input):
         if not isinstance(ai_findings, list):
             ai_findings = []
 
-        # Remove duplicate findings before creating the final report.
+        # Ignore malformed AI findings before deduplication.
+        ai_findings = [
+            finding
+            for finding in ai_findings
+            if isinstance(finding, dict)
+        ]
+
         final_findings = _deduplicate_findings(
             static_findings,
             ai_findings,
