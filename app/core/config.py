@@ -35,6 +35,26 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @field_validator("app_env")
+    @classmethod
+    def validate_app_env(cls, value: str) -> str:
+        """Normalize and validate the application environment."""
+        normalized_value = value.strip().lower()
+
+        allowed_environments = {
+            "development",
+            "testing",
+            "production",
+        }
+
+        if normalized_value not in allowed_environments:
+            raise ValueError(
+                "Invalid application environment. "
+                "Use development, testing, or production."
+            )
+
+        return normalized_value
+
     @field_validator("log_level")
     @classmethod
     def validate_log_level(cls, value: str) -> str:

@@ -27,6 +27,30 @@ def test_settings_reject_invalid_log_level():
         Settings(log_level="INVALID")
 
 
+@pytest.mark.parametrize(
+    "environment",
+    ["development", "testing", "production"],
+)
+def test_settings_accept_valid_app_environment(environment):
+    """Accept supported application environments."""
+    settings = Settings(app_env=environment)
+
+    assert settings.app_env == environment
+
+
+def test_settings_normalize_app_environment():
+    """Normalize application environments to lowercase."""
+    settings = Settings(app_env="PRODUCTION")
+
+    assert settings.app_env == "production"
+
+
+def test_settings_reject_invalid_app_environment():
+    """Reject unsupported application environments."""
+    with pytest.raises(ValidationError):
+        Settings(app_env="prodution")
+
+
 @pytest.mark.parametrize("dimensions", [0, -1])
 def test_settings_reject_invalid_embedding_dimensions(dimensions):
     """Reject zero or negative embedding dimensions."""
