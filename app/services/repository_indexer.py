@@ -115,14 +115,12 @@ def index_zip_project(
     with archive:
         archive_entries = archive.infolist()
 
-        # Reject archives containing too many entries.
         if len(archive_entries) > MAX_ARCHIVE_ENTRIES:
             raise ValueError(
                 f"ZIP archive exceeds the maximum limit of "
                 f"{MAX_ARCHIVE_ENTRIES} entries."
             )
 
-        # Validate total uncompressed size before reading any file.
         total_uncompressed_size = sum(
             info.file_size for info in archive_entries
         )
@@ -157,7 +155,6 @@ def index_zip_project(
             if accepted >= settings.max_files_per_project:
                 break
 
-            # Read the ZIP entry safely.
             try:
                 raw = archive.read(info)
 
@@ -176,7 +173,14 @@ def index_zip_project(
 
             source = raw.decode("utf-8", errors="replace")
 
-            for chunk in _extract_chunks(source, str(path)):
+            chunks = _extract_chunks(source, str(path))
+
+            # Empty or whitespace-only Python files produce no chunks.
+            # They should not count toward the indexing limit.
+            if not chunks:
+                continue
+
+            for chunk in chunks:
                 vector = None
 
                 if gemini.is_configured:
@@ -184,7 +188,6 @@ def index_zip_project(
                         vector = gemini.embed(chunk["content"][:8000])
 
                     except Exception:
-                        # Indexing remains useful if embedding generation fails.
                         vector = None
 
                 db.add(

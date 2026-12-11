@@ -552,3 +552,96 @@ def test_index_zip_project_rejects_corrupted_entry_and_rolls_back():
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+def test_index_zip_project_skips_empty_files_when_applying_file_limit():
+    """Verify empty Python files do not consume the indexing file limit."""
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    SessionLocal = sessionmaker(bind=engine)
+
+    archive_buffer = io.BytesIO()
+
+    with zipfile.ZipFile(archive_buffer, "w") as archive:
+        archive.writestr("empty1.py", "")
+        archive.writestr("empty2.py", "   \n  ")
+        archive.writestr(
+            "calculator.py",
+            "def add(a, b):\n"
+            "    return a + b\n",
+        )
+
+    archive_bytes = archive_buffer.getvalue()
+
+    gemini = MagicMock()
+    gemini.is_configured = False
+
+    mock_settings = MagicMock()
+    mock_settings.max_upload_mb = 20
+    mock_settings.max_files_per_project = 1
+
+    try:
+        with patch(
+            "app.services.repository_indexer.get_settings",
+            return_value=mock_settings,
+        ):
+            with SessionLocal() as db:
+                project = index_zip_project(
+                    db=db,
+                    archive_bytes=archive_bytes,
+                    project_name="Empty Files Test",
+                    gemini=gemini,
+                )
+
+                chunks = (
+                    db.query(CodeChunk)
+                    .filter(CodeChunk.project_id == project.id)
+                    .all()
+                )
+
+                assert len(chunks) == 1
+                assert chunks[0].file_path == "calculator.py"
+                assert chunks[0].symbol == "add"
+
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def test_index_zip_project_rejects_archive_containing_only_empty_python_files():
+    """Verify archives containing only empty Python files are rejected."""
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    SessionLocal = sessionmaker(bind=engine)
+
+    archive_buffer = io.BytesIO()
+
+    with zipfile.ZipFile(archive_buffer, "w") as archive:
+        archive.writestr("empty1.py", "")
+        archive.writestr("empty2.py", "   \n  ")
+
+    archive_bytes = archive_buffer.getvalue()
+
+    gemini = MagicMock()
+    gemini.is_configured = False
+
+    try:
+        with SessionLocal() as db:
+            with pytest.raises(ValueError, match="No eligible Python"):
+                index_zip_project(
+                    db=db,
+                    archive_bytes=archive_bytes,
+                    project_name="Empty Python Project",
+                    gemini=gemini,
+                )
+
+            assert db.query(Project).count() == 0
+            assert db.query(CodeChunk).count() == 0
+
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
