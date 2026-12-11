@@ -1,0 +1,48 @@
+
+"""Tests for application configuration and validation."""
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Settings
+
+
+def test_settings_accept_valid_log_level():
+    """Accept a valid logging level."""
+    settings = Settings(log_level="DEBUG")
+
+    assert settings.log_level == "DEBUG"
+
+
+def test_settings_normalize_log_level():
+    """Normalize logging levels to uppercase."""
+    settings = Settings(log_level="warning")
+
+    assert settings.log_level == "WARNING"
+
+
+def test_settings_reject_invalid_log_level():
+    """Reject unsupported logging levels."""
+    with pytest.raises(ValidationError):
+        Settings(log_level="INVALID")
+
+
+@pytest.mark.parametrize("dimensions", [0, -1])
+def test_settings_reject_invalid_embedding_dimensions(dimensions):
+    """Reject zero or negative embedding dimensions."""
+    with pytest.raises(ValidationError):
+        Settings(embedding_dimensions=dimensions)
+
+
+@pytest.mark.parametrize("upload_size", [0, -1])
+def test_settings_reject_invalid_upload_size(upload_size):
+    """Reject zero or negative upload limits."""
+    with pytest.raises(ValidationError):
+        Settings(max_upload_mb=upload_size)
+
+
+@pytest.mark.parametrize("file_limit", [0, -1])
+def test_settings_reject_invalid_project_file_limit(file_limit):
+    """Reject zero or negative project file limits."""
+    with pytest.raises(ValidationError):
+        Settings(max_files_per_project=file_limit)
