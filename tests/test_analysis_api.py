@@ -1,6 +1,8 @@
 
 """Tests for the code analysis API."""
 
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
@@ -132,3 +134,184 @@ def test_analyze_snippet_returns_500_when_analysis_fails(monkeypatch):
     assert response.json() == {
         "detail": "Analysis failed: RuntimeError"
     }
+
+
+def test_list_analyses_returns_saved_records(monkeypatch):
+    """Return previously saved analysis records."""
+
+    mock_records = [
+        SimpleNamespace(
+            id=1,
+            source_name="calculator.py",
+            status="completed",
+            created_at=datetime(
+                2026, 12, 11, 10, 0, tzinfo=timezone.utc
+            ),
+        ),
+        SimpleNamespace(
+            id=2,
+            source_name="employee.py",
+            status="completed",
+            created_at=datetime(
+                2026, 12, 11, 11, 0, tzinfo=timezone.utc
+            ),
+        ),
+    ]
+
+    mock_db = MagicMock()
+    mock_db.scalars.return_value.all.return_value = mock_records
+
+    def override_get_db():
+        yield mock_db
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_db,
+        override_get_db,
+    )
+
+    response = client.get("/api/analyses")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data) == 2
+
+    assert data[0]["id"] == 1
+    assert data[0]["source_name"] == "calculator.py"
+    assert data[0]["status"] == "completed"
+    assert isinstance(data[0]["created_at"], str)
+
+    assert data[1]["id"] == 2
+    assert data[1]["source_name"] == "employee.py"
+    assert data[1]["status"] == "completed"
+    assert isinstance(data[1]["created_at"], str)
+
+
+def test_list_analyses_limits_maximum_records(monkeypatch):
+    """Limit the number of returned analysis records to 100."""
+
+    mock_db = MagicMock()
+    mock_db.scalars.return_value.all.return_value = []
+
+    def override_get_db():
+        yield mock_db
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_db,
+        override_get_db,
+    )
+
+    response = client.get("/api/analyses?limit=500")
+
+    assert response.status_code == 200
+
+    executed_query = mock_db.scalars.call_args[0][0]
+
+    assert executed_query._limit_clause.value == 100
+
+
+def test_list_analyses_enforces_minimum_limit(monkeypatch):
+    """Ensure the analysis history query returns at least one record."""
+
+    mock_db = MagicMock()
+    mock_db.scalars.return_value.all.return_value = []
+
+    def override_get_db():
+        yield mock_db
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_db,
+        override_get_db,
+    )
+
+    response = client.get("/api/analyses?limit=0")
+
+    assert response.status_code == 200
+
+    executed_query = mock_db.scalars.call_args[0][0]
+
+    assert executed_query._limit_clause.value == 1
+
+
+def test_get_analysis_returns_saved_report(monkeypatch):
+    """Return a previously saved analysis report by its ID."""
+
+    mock_report = {
+        "summary": "Found one potential issue.",
+        "findings": [
+            {
+                "title": "Missing type hints",
+                "severity": "low",
+            }
+        ],
+        "suggested_code": "",
+        "tests": [],
+        "references": [],
+        "limitations": [],
+    }
+
+    mock_record = SimpleNamespace(
+        id=101,
+        source_name="calculator.py",
+        created_at=datetime(
+            2026, 12, 11, 10, 0, tzinfo=timezone.utc
+        ),
+        report=mock_report,
+    )
+
+    mock_db = MagicMock()
+    mock_db.get.return_value = mock_record
+
+    def override_get_db():
+        yield mock_db
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_db,
+        override_get_db,
+    )
+
+    response = client.get("/api/analyses/101")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["analysis_id"] == 101
+    assert data["source_name"] == "calculator.py"
+    assert data["summary"] == "Found one potential issue."
+    assert data["findings"] == mock_report["findings"]
+    assert data["suggested_code"] == ""
+    assert data["tests"] == []
+    assert isinstance(data["created_at"], str)
+
+    mock_db.get.assert_called_once()
+
+
+def test_get_analysis_returns_404_when_not_found(monkeypatch):
+    """Return HTTP 404 when the requested analysis does not exist."""
+
+    mock_db = MagicMock()
+    mock_db.get.return_value = None
+
+    def override_get_db():
+        yield mock_db
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_db,
+        override_get_db,
+    )
+
+    response = client.get("/api/analyses/999")
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "Analysis not found."
+    }
+
+    mock_db.get.assert_called_once()
