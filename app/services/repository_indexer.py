@@ -139,6 +139,7 @@ def index_zip_project(
         db.flush()
 
         accepted = 0
+        processed_paths = set()
 
         for info in archive_entries:
             if info.is_dir() or not _safe_zip_path(info.filename):
@@ -148,6 +149,14 @@ def index_zip_project(
 
             if path.suffix.lower() not in ALLOWED_SUFFIXES:
                 continue
+
+            normalized_path = path.as_posix()
+
+            # Skip duplicate paths to avoid indexing the same file twice.
+            if normalized_path in processed_paths:
+                continue
+
+            processed_paths.add(normalized_path)
 
             if info.file_size > 1_000_000:
                 continue
@@ -173,7 +182,7 @@ def index_zip_project(
 
             source = raw.decode("utf-8", errors="replace")
 
-            chunks = _extract_chunks(source, str(path))
+            chunks = _extract_chunks(source, normalized_path)
 
             # Empty or whitespace-only Python files produce no chunks.
             # They should not count toward the indexing limit.
@@ -193,7 +202,7 @@ def index_zip_project(
                 db.add(
                     CodeChunk(
                         project_id=project.id,
-                        file_path=str(path),
+                        file_path=normalized_path,
                         symbol=chunk["symbol"],
                         content=chunk["content"],
                         embedding=vector,

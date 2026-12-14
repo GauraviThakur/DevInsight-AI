@@ -645,3 +645,56 @@ def test_index_zip_project_rejects_archive_containing_only_empty_python_files():
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+def test_index_zip_project_skips_duplicate_file_paths():
+    """Verify duplicate Python paths in a ZIP archive are indexed only once."""
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    SessionLocal = sessionmaker(bind=engine)
+
+    archive_buffer = io.BytesIO()
+
+    with zipfile.ZipFile(archive_buffer, "w") as archive:
+        archive.writestr(
+            "src/calculator.py",
+            "def add(a, b):\n"
+            "    return a + b\n",
+        )
+
+        archive.writestr(
+            "src/calculator.py",
+            "def subtract(a, b):\n"
+            "    return a - b\n",
+        )
+
+    archive_bytes = archive_buffer.getvalue()
+
+    gemini = MagicMock()
+    gemini.is_configured = False
+
+    try:
+        with SessionLocal() as db:
+            project = index_zip_project(
+                db=db,
+                archive_bytes=archive_bytes,
+                project_name="Duplicate File Test",
+                gemini=gemini,
+            )
+
+            chunks = (
+                db.query(CodeChunk)
+                .filter(CodeChunk.project_id == project.id)
+                .all()
+            )
+
+            assert len(chunks) == 1
+            assert chunks[0].file_path == "src/calculator.py"
+            assert chunks[0].symbol == "add"
+            assert "return a + b" in chunks[0].content
+
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
