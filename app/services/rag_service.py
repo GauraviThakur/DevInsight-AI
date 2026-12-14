@@ -32,6 +32,7 @@ def retrieve_project_context(
     if gemini.is_configured:
         try:
             query_vector = gemini.embed(query)
+
             embedded = [
                 chunk for chunk in chunks
                 if chunk.embedding is not None
@@ -44,8 +45,14 @@ def retrieve_project_context(
                         query_vector,
                     )
                 )
-                return [_serialize(chunk) for chunk in embedded[:limit]]
 
+                return [
+                    _serialize(chunk)
+                    for chunk in embedded[:limit]
+                ]
+
+        except (ValueError, TypeError, ArithmeticError):
+            pass
         except Exception:
             pass
 
@@ -95,10 +102,18 @@ def _cosine_distance(
     left: list[float],
     right: list[float],
 ) -> float:
-    """Calculate cosine distance for equal-length embedding vectors."""
+    """Calculate cosine distance for equal-length finite embedding vectors."""
     if len(left) != len(right):
         raise ValueError(
             "Embedding vectors must have the same dimensions."
+        )
+
+    if not all(
+        math.isfinite(value)
+        for value in (*left, *right)
+    ):
+        raise ValueError(
+            "Embedding vectors must contain only finite values."
         )
 
     dot = sum(a * b for a, b in zip(left, right))

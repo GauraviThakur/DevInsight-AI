@@ -179,3 +179,114 @@ def test_keyword_fallback_does_not_match_partial_words():
     )
 
     assert result == []
+
+
+def test_cosine_distance_returns_one_for_zero_vectors():
+    """Verify zero vectors have maximum cosine distance."""
+
+    assert _cosine_distance(
+        [0.0, 0.0],
+        [1.0, 2.0],
+    ) == 1.0
+
+
+def test_cosine_distance_rejects_non_finite_values():
+    """Verify invalid numeric values are rejected."""
+
+    with pytest.raises(ValueError):
+        _cosine_distance(
+            [1.0, float("nan")],
+            [1.0, 2.0],
+        )
+
+
+def test_vector_retrieval_returns_chunks_in_similarity_order():
+    """Verify the closest vector is returned first."""
+
+    chunks = [
+        create_chunk(
+            "database.py",
+            "connect_database",
+            "Database connection",
+            embedding=[0.0, 1.0],
+        ),
+        create_chunk(
+            "auth.py",
+            "authenticate_user",
+            "User authentication",
+            embedding=[1.0, 0.0],
+        ),
+    ]
+
+    db = create_database_mock(chunks)
+
+    gemini = Mock()
+    gemini.is_configured = True
+    gemini.embed.return_value = [1.0, 0.0]
+
+    result = retrieve_project_context(
+        db=db,
+        project_id=1,
+        query="authenticate user",
+        gemini=gemini,
+    )
+
+    assert result[0]["file_path"] == "auth.py"
+    assert result[1]["file_path"] == "database.py"
+
+
+def test_vector_retrieval_falls_back_when_query_embedding_is_empty():
+    """Verify empty query embeddings trigger keyword fallback."""
+
+    chunk = create_chunk(
+        "auth.py",
+        "authenticate_user",
+        "def authenticate_user(): pass",
+        embedding=[1.0, 0.0],
+    )
+
+    db = create_database_mock([chunk])
+
+    gemini = Mock()
+    gemini.is_configured = True
+    gemini.embed.return_value = []
+
+    result = retrieve_project_context(
+        db=db,
+        project_id=1,
+        query="authenticate user",
+        gemini=gemini,
+    )
+
+    assert len(result) == 1
+    assert result[0]["file_path"] == "auth.py"
+
+
+def test_vector_retrieval_respects_limit():
+    """Verify vector retrieval returns no more than the requested limit."""
+
+    chunks = [
+        create_chunk(
+            f"file_{index}.py",
+            f"function_{index}",
+            f"def function_{index}(): pass",
+            embedding=[1.0, float(index)],
+        )
+        for index in range(3)
+    ]
+
+    db = create_database_mock(chunks)
+
+    gemini = Mock()
+    gemini.is_configured = True
+    gemini.embed.return_value = [1.0, 0.0]
+
+    result = retrieve_project_context(
+        db=db,
+        project_id=1,
+        query="function",
+        gemini=gemini,
+        limit=2,
+    )
+
+    assert len(result) == 2
