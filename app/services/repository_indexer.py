@@ -3,6 +3,7 @@
 
 import ast
 import io
+import stat
 import zipfile
 import zlib
 from pathlib import PurePosixPath
@@ -40,6 +41,37 @@ def _safe_zip_path(name: str) -> bool:
         not path.is_absolute()
         and ".." not in path.parts
         and not any(part in IGNORED_PARTS for part in path.parts)
+    )
+
+
+def _get_zip_entry_type(info: zipfile.ZipInfo) -> int:
+    """Return the Unix file type stored in ZIP metadata, if available."""
+
+    if info.create_system != 3:
+        return 0
+
+    mode = info.external_attr >> 16
+    return stat.S_IFMT(mode)
+
+
+def _is_safe_zip_entry(info: zipfile.ZipInfo) -> bool:
+    """Allow regular files and directories, rejecting special file types."""
+
+    entry_type = _get_zip_entry_type(info)
+
+    return entry_type in {
+        0,
+        stat.S_IFREG,
+        stat.S_IFDIR,
+    }
+
+
+def _is_zip_directory(info: zipfile.ZipInfo) -> bool:
+    """Identify directory entries using ZIP names or Unix metadata."""
+
+    return (
+        info.is_dir()
+        or _get_zip_entry_type(info) == stat.S_IFDIR
     )
 
 
@@ -132,6 +164,11 @@ def index_zip_project(
             )
 
         for info in archive_entries:
+            if not _is_safe_zip_entry(info):
+                raise ValueError(
+                    "ZIP archive contains an unsupported special file entry."
+                )
+
             if info.file_size == 0:
                 continue
 
@@ -160,7 +197,7 @@ def index_zip_project(
         processed_paths = set()
 
         for info in archive_entries:
-            if info.is_dir() or not _safe_zip_path(info.filename):
+            if _is_zip_directory(info) or not _safe_zip_path(info.filename):
                 continue
 
             path = PurePosixPath(info.filename)
