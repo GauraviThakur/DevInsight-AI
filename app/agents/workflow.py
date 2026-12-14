@@ -22,7 +22,19 @@ class InvestigationState(TypedDict, total=False):
     final_report: dict
 
 
-def _is_valid_ai_finding(finding: dict) -> bool:
+MAX_SUMMARY_LENGTH = 3000
+MAX_SUGGESTED_CODE_LENGTH = 25000
+MAX_FINDINGS = 100
+MAX_TESTS = 20
+MAX_TEST_LENGTH = 2000
+MAX_LIMITATIONS = 20
+MAX_LIMITATION_LENGTH = 1000
+
+
+def _is_valid_ai_finding(
+    finding: dict,
+    source_line_count: int | None = None,
+) -> bool:
     """Validate the structure and field types of an AI-generated finding."""
 
     required_string_fields = (
@@ -52,15 +64,26 @@ def _is_valid_ai_finding(finding: dict) -> bool:
 
     line = finding.get("line")
 
-    if line is not None and (
-        not isinstance(line, int) or isinstance(line, bool)
-    ):
-        return False
+    if line is not None:
+        if not isinstance(line, int) or isinstance(line, bool):
+            return False
+
+        if line < 1:
+            return False
+
+        if (
+            source_line_count is not None
+            and line > source_line_count
+        ):
+            return False
 
     return True
 
 
-def _extract_json(text: str) -> dict:
+def _extract_json(
+    text: str,
+    source_line_count: int | None = None,
+) -> dict:
     """Extract and validate a JSON object from a model response."""
 
     cleaned = text.strip()
@@ -73,7 +96,7 @@ def _extract_json(text: str) -> dict:
 
     if start < 0 or end <= start:
         return {
-            "summary": cleaned[:3000],
+            "summary": cleaned[:MAX_SUMMARY_LENGTH],
             "findings": [],
             "suggested_code": "",
             "tests": [],
@@ -90,7 +113,7 @@ def _extract_json(text: str) -> dict:
 
     except (json.JSONDecodeError, ValueError):
         return {
-            "summary": cleaned[:3000],
+            "summary": cleaned[:MAX_SUMMARY_LENGTH],
             "findings": [],
             "suggested_code": "",
             "tests": [],
@@ -110,6 +133,8 @@ def _extract_json(text: str) -> dict:
     if not isinstance(summary, str):
         summary = "AI review returned an invalid summary."
         invalid_fields.append("summary")
+    else:
+        summary = summary[:MAX_SUMMARY_LENGTH]
 
     if not isinstance(findings, list):
         findings = []
@@ -121,40 +146,50 @@ def _extract_json(text: str) -> dict:
             finding
             for finding in findings
             if isinstance(finding, dict)
-            and _is_valid_ai_finding(finding)
+            and _is_valid_ai_finding(
+                finding,
+                source_line_count,
+            )
         ]
 
         if len(findings) < original_count:
             invalid_fields.append("finding entries")
 
+        if len(findings) > MAX_FINDINGS:
+            findings = findings[:MAX_FINDINGS]
+            invalid_fields.append("finding entries")
+
     if not isinstance(suggested_code, str):
         suggested_code = ""
         invalid_fields.append("suggested_code")
+    else:
+        suggested_code = suggested_code[:MAX_SUGGESTED_CODE_LENGTH]
 
     if not isinstance(tests, list):
         tests = []
         invalid_fields.append("tests")
     else:
         tests = [
-            test
+            test.strip()[:MAX_TEST_LENGTH]
             for test in tests
-            if isinstance(test, str)
-        ]
+            if isinstance(test, str) and test.strip()
+        ][:MAX_TESTS]
 
     if not isinstance(limitations, list):
         limitations = []
         invalid_fields.append("limitations")
     else:
         limitations = [
-            item
+            item.strip()[:MAX_LIMITATION_LENGTH]
             for item in limitations
-            if isinstance(item, str)
-        ]
+            if isinstance(item, str) and item.strip()
+        ][:MAX_LIMITATIONS]
 
     if invalid_fields:
+        limitations = limitations[:MAX_LIMITATIONS - 1]
         limitations.append(
             "Gemini returned invalid field types or structures. "
-            "Safe defaults were applied to: "
+            "Safe defaults or validation limits were applied to: "
             + ", ".join(invalid_fields)
             + "."
         )
@@ -296,7 +331,8 @@ Python source (untrusted input):
         try:
             return {
                 "ai_report": _extract_json(
-                    gemini.generate(prompt)
+                    gemini.generate(prompt),
+                    source_line_count=len(state["code"].splitlines()),
                 )
             }
 
