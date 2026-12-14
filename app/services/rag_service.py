@@ -2,6 +2,7 @@
 """Retrieval-augmented generation helpers for indexed source code."""
 
 import math
+import re
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,7 +20,8 @@ def retrieve_project_context(
 ) -> list[dict]:
     """Retrieve relevant code chunks using vector similarity when possible.
 
-    If embeddings are unavailable, a bounded keyword fallback is used.
+    If embeddings are unavailable or vector retrieval fails, a bounded
+    keyword fallback returns only chunks containing matching search terms.
     """
     statement = select(CodeChunk).where(CodeChunk.project_id == project_id)
     chunks = list(db.scalars(statement).all())
@@ -47,22 +49,46 @@ def retrieve_project_context(
         except Exception:
             pass
 
-    terms = {
-        term.lower()
-        for term in query.split()
-        if len(term) > 2
-    }
+    query_terms = _extract_search_terms(query)
 
-    ranked = sorted(
-        chunks,
-        key=lambda chunk: sum(
-            term in (chunk.content + " " + chunk.file_path).lower()
-            for term in terms
-        ),
+    if not query_terms:
+        return []
+
+    ranked_chunks = []
+
+    for chunk in chunks:
+        searchable_text = " ".join(
+            [
+                chunk.content or "",
+                chunk.file_path or "",
+                chunk.symbol or "",
+            ]
+        )
+
+        chunk_terms = _extract_search_terms(searchable_text)
+        matching_terms = query_terms.intersection(chunk_terms)
+
+        if matching_terms:
+            ranked_chunks.append((len(matching_terms), chunk))
+
+    ranked_chunks.sort(
+        key=lambda item: item[0],
         reverse=True,
     )
 
-    return [_serialize(chunk) for chunk in ranked[:limit]]
+    return [
+        _serialize(chunk)
+        for _, chunk in ranked_chunks[:limit]
+    ]
+
+
+def _extract_search_terms(text: str) -> set[str]:
+    """Extract normalized whole-word search terms from text."""
+    return {
+        term
+        for term in re.findall(r"[a-z0-9]+", text.casefold())
+        if len(term) > 2
+    }
 
 
 def _cosine_distance(
