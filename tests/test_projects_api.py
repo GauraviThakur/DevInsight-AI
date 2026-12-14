@@ -303,13 +303,9 @@ def test_analyze_project_returns_404_when_project_does_not_exist(monkeypatch):
     ],
 )
 def test_analyze_project_rejects_invalid_code(monkeypatch, code):
-    """Reject empty, non-string, and oversized source code."""
+    """Reject invalid source code through Pydantic request validation."""
 
     mock_db = MagicMock()
-    mock_db.get.return_value = SimpleNamespace(
-        id=101,
-        name="DevInsight AI",
-    )
 
     def override_get_db():
         yield mock_db
@@ -321,12 +317,7 @@ def test_analyze_project_rejects_invalid_code(monkeypatch, code):
         json={"code": code},
     )
 
-    assert response.status_code == 400
-    assert response.json() == {
-        "detail": "Provide non-empty code up to 50,000 characters."
-    }
-
-    mock_db.get.assert_called_once()
+    assert response.status_code == 422
 
 
 def test_analyze_project_returns_analysis_report(monkeypatch):
