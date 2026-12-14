@@ -1,7 +1,12 @@
 
 """Unit tests for the LangGraph workflow using a fake model adapter."""
 
-from app.agents.workflow import investigate_code
+import pytest
+
+from app.agents.workflow import (
+    _deduplicate_findings,
+    investigate_code,
+)
 
 
 class FakeGemini:
@@ -169,3 +174,94 @@ def test_workflow_ignores_malformed_ai_findings():
         isinstance(finding, dict)
         for finding in report["findings"]
     )
+
+
+@pytest.mark.parametrize(
+    ("static_finding", "ai_finding"),
+    [
+        (
+            {
+                "title": "Missing Function Docstring",
+                "category": "Documentation",
+                "line": 5,
+                "file_path": "src/calculator.py",
+            },
+            {
+                "title": "missing function docstring",
+                "category": "documentation",
+                "line": 5,
+                "file_path": "src/calculator.py",
+            },
+        ),
+        (
+            {
+                "title": "Missing type annotation",
+                "category": "Type Safety",
+                "line": 8,
+                "file_path": "src/calculator.py",
+            },
+            {
+                "title": "Missing type annotation",
+                "category": "type safety",
+                "line": 8,
+                "file_path": "src/calculator.py",
+            },
+        ),
+        (
+            {
+                "title": "Missing function docstring",
+                "category": "documentation",
+                "line": 5,
+                "file_path": "src\\calculator.py",
+            },
+            {
+                "title": "Missing function docstring",
+                "category": "documentation",
+                "line": 5,
+                "file_path": "src/calculator.py",
+            },
+        ),
+    ],
+)
+def test_deduplicate_findings_normalizes_identifying_fields(
+    static_finding,
+    ai_finding,
+):
+    """Verify capitalization and path separator differences are normalized."""
+    findings = _deduplicate_findings(
+        [static_finding],
+        [ai_finding],
+        "demo.py",
+    )
+
+    assert len(findings) == 1
+    assert findings[0] is static_finding
+
+
+@pytest.mark.parametrize(
+    "finding",
+    [
+        {
+            "title": "Missing function docstring",
+            "category": "documentation",
+            "file_path": "src/calculator.py",
+        },
+        {
+            "title": "Missing function docstring",
+            "category": "documentation",
+            "line": None,
+            "file_path": "src/calculator.py",
+        },
+    ],
+)
+def test_deduplicate_findings_preserves_findings_without_line_numbers(
+    finding,
+):
+    """Verify findings without valid line numbers are preserved."""
+    findings = _deduplicate_findings(
+        [finding],
+        [finding.copy()],
+        "demo.py",
+    )
+
+    assert len(findings) == 2
