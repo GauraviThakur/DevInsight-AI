@@ -2,10 +2,11 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+from ipaddress import ip_address
 from logging import getLevelNamesMapping
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -115,6 +116,54 @@ class Settings(BaseSettings):
             )
 
         return normalized_value
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        """Enforce secure CORS and database settings in production."""
+        if self.app_env != "production":
+            return self
+
+        origins = self.allowed_origins
+
+        if any(
+            urlsplit(origin).scheme != "https"
+            for origin in origins
+        ):
+            raise ValueError(
+                "Production CORS origins must use HTTPS."
+            )
+
+        try:
+            parsed_database_url = urlsplit(self.database_url)
+            hostname = parsed_database_url.hostname
+        except ValueError as exc:
+            raise ValueError(
+                "Invalid production database URL."
+            ) from exc
+
+        if not hostname:
+            raise ValueError(
+                "Production database URL must include a hostname."
+            )
+
+        normalized_hostname = hostname.rstrip(".").lower()
+
+        if normalized_hostname == "localhost":
+            raise ValueError(
+                "Production database must not use a loopback host."
+            )
+
+        try:
+            address = ip_address(normalized_hostname)
+        except ValueError:
+            address = None
+
+        if address is not None and address.is_loopback:
+            raise ValueError(
+                "Production database must not use a loopback host."
+            )
+
+        return self
 
     @property
     def allowed_origins(self) -> list[str]:

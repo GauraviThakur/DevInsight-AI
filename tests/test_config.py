@@ -7,6 +7,14 @@ from pydantic import ValidationError
 from app.core.config import Settings
 
 
+PRODUCTION_SETTINGS = {
+    "cors_origins": "https://example.com",
+    "database_url": (
+        "postgresql+psycopg://user:password@db:5432/devinsight"
+    ),
+}
+
+
 def test_settings_accept_valid_log_level():
     """Accept a valid logging level."""
     settings = Settings(log_level="DEBUG")
@@ -33,14 +41,24 @@ def test_settings_reject_invalid_log_level():
 )
 def test_settings_accept_valid_app_environment(environment):
     """Accept supported application environments."""
-    settings = Settings(app_env=environment)
+    settings = Settings(
+        app_env=environment,
+        **(
+            PRODUCTION_SETTINGS
+            if environment == "production"
+            else {}
+        ),
+    )
 
     assert settings.app_env == environment
 
 
 def test_settings_normalize_app_environment():
     """Normalize application environments to lowercase."""
-    settings = Settings(app_env="PRODUCTION")
+    settings = Settings(
+        app_env="PRODUCTION",
+        **PRODUCTION_SETTINGS,
+    )
 
     assert settings.app_env == "production"
 
@@ -87,6 +105,52 @@ def test_settings_reject_invalid_cors_origins(origin):
     """Reject malformed or unsafe CORS origins."""
     with pytest.raises(ValidationError):
         Settings(cors_origins=origin)
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost:8000",
+        "http://example.com",
+    ],
+)
+def test_production_settings_reject_non_https_cors_origins(origin):
+    """Reject HTTP CORS origins in production."""
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            cors_origins=origin,
+            database_url=PRODUCTION_SETTINGS["database_url"],
+        )
+
+
+@pytest.mark.parametrize(
+    "database_url",
+    [
+        "postgresql+psycopg://user:password@localhost:5432/devinsight",
+        "postgresql+psycopg://user:password@127.0.0.1:5432/devinsight",
+        "postgresql+psycopg://user:password@[::1]:5432/devinsight",
+    ],
+)
+def test_production_settings_reject_loopback_database_hosts(database_url):
+    """Reject local database hosts in production."""
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            cors_origins=PRODUCTION_SETTINGS["cors_origins"],
+            database_url=database_url,
+        )
+
+
+def test_production_settings_accept_secure_configuration():
+    """Accept HTTPS origins and a non-local database in production."""
+    settings = Settings(
+        app_env="production",
+        **PRODUCTION_SETTINGS,
+    )
+
+    assert settings.app_env == "production"
+    assert settings.allowed_origins == ["https://example.com"]
 
 
 @pytest.mark.parametrize("dimensions", [0, -1])
