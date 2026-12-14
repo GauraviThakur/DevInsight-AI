@@ -35,8 +35,16 @@ async def upload_project(
 
     try:
         project = index_zip_project(db, content, name, GeminiService())
+
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    except Exception as exc:
+        logger.exception("Project upload failed.")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Project upload failed: {type(exc).__name__}",
+        ) from exc
 
     return {
         "project_id": project.id,

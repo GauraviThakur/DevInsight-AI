@@ -439,3 +439,56 @@ def test_analyze_project_returns_500_when_analysis_fails(monkeypatch):
 
     mock_db.get.assert_called_once()
     mock_run_analysis.assert_called_once()
+
+
+def test_upload_project_returns_500_when_unexpected_error_occurs(
+    monkeypatch,
+    caplog,
+):
+    """Log unexpected indexing failures and return a safe HTTP 500."""
+
+    mock_db = MagicMock()
+
+    def override_get_db():
+        yield mock_db
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_db,
+        override_get_db,
+    )
+
+    monkeypatch.setattr(
+        projects,
+        "GeminiService",
+        lambda: MagicMock(),
+    )
+
+    def raise_indexing_error(*args, **kwargs):
+        raise RuntimeError("Internal database details.")
+
+    monkeypatch.setattr(
+        projects,
+        "index_zip_project",
+        raise_indexing_error,
+    )
+
+    with caplog.at_level("ERROR", logger=projects.__name__):
+        response = client.post(
+            "/api/projects/upload",
+            files={
+                "file": (
+                    "project.zip",
+                    b"Mock ZIP archive content",
+                    "application/zip",
+                )
+            },
+            data={"name": "Test Project"},
+        )
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "Project upload failed: RuntimeError"
+    }
+
+    assert "Project upload failed." in caplog.text
