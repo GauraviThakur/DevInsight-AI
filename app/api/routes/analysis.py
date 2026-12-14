@@ -22,9 +22,9 @@ router = APIRouter(prefix="/api", tags=["analysis"])
 @router.post("/analyze")
 def analyze_snippet(payload: AnalyzeRequest, db: Session = Depends(get_db)):
     """Analyze pasted Python code and return a persisted investigation report."""
-    gemini = GeminiService()
-
     try:
+        gemini = GeminiService()
+
         record, report = run_analysis(
             db,
             payload.code,

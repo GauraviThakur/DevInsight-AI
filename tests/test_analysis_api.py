@@ -382,3 +382,43 @@ def test_get_analysis_returns_404_when_not_found(monkeypatch):
     }
 
     mock_db.get.assert_called_once()
+
+def test_analyze_snippet_returns_500_when_gemini_initialization_fails(
+    monkeypatch,
+    caplog,
+):
+    """Log Gemini initialization failures and return a safe HTTP 500."""
+
+    def override_get_db():
+        yield MagicMock()
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_db,
+        override_get_db,
+    )
+
+    def raise_gemini_error():
+        raise RuntimeError("Gemini initialization failed.")
+
+    monkeypatch.setattr(
+        analysis,
+        "GeminiService",
+        raise_gemini_error,
+    )
+
+    with caplog.at_level("ERROR", logger=analysis.__name__):
+        response = client.post(
+            "/api/analyze",
+            json={
+                "code": "print('Hello World')",
+                "filename": "example.py",
+            },
+        )
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "Analysis failed: RuntimeError"
+    }
+
+    assert "Code analysis failed." in caplog.text
