@@ -1,6 +1,7 @@
+
 """Pydantic request and response contracts for analysis endpoints."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AnalyzeRequest(BaseModel):
@@ -8,8 +9,16 @@ class AnalyzeRequest(BaseModel):
 
     code: str = Field(min_length=1, max_length=50000)
     filename: str = Field(default="snippet.py", max_length=250)
-    project_id: int | None = None
+    project_id: int | None = Field(default=None, gt=0)
     focus: str = Field(default="general", max_length=80)
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        """Reject code containing only whitespace."""
+        if not value.strip():
+            raise ValueError("Code must contain non-whitespace characters.")
+        return value
 
 
 class Finding(BaseModel):

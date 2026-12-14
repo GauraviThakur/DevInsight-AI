@@ -81,6 +81,20 @@ def test_analyze_snippet_rejects_empty_code():
     assert response.status_code == 422
 
 
+def test_analyze_snippet_rejects_whitespace_only_code():
+    """Reject code containing only whitespace."""
+
+    response = client.post(
+        "/api/analyze",
+        json={
+            "code": "   \n\t  ",
+            "filename": "empty.py",
+        },
+    )
+
+    assert response.status_code == 422
+
+
 def test_analyze_snippet_rejects_code_exceeding_maximum_length():
     """Reject code containing more than 50,000 characters."""
 
@@ -89,6 +103,34 @@ def test_analyze_snippet_rejects_code_exceeding_maximum_length():
         json={
             "code": "a" * 50001,
             "filename": "large_file.py",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_analyze_snippet_rejects_zero_project_id():
+    """Reject a project ID of zero."""
+
+    response = client.post(
+        "/api/analyze",
+        json={
+            "code": "print('Hello')",
+            "project_id": 0,
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_analyze_snippet_rejects_negative_project_id():
+    """Reject a negative project ID."""
+
+    response = client.post(
+        "/api/analyze",
+        json={
+            "code": "print('Hello')",
+            "project_id": -5,
         },
     )
 
