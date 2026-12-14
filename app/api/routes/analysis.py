@@ -3,7 +3,7 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -44,14 +44,15 @@ def analyze_snippet(payload: AnalyzeRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/analyses")
-def list_analyses(limit: int = 20, db: Session = Depends(get_db)):
+def list_analyses(
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
     """Return the latest analysis records."""
-    safe_limit = max(1, min(limit, 100))
-
     records = db.scalars(
         select(Analysis)
         .order_by(Analysis.created_at.desc())
-        .limit(safe_limit)
+        .limit(limit)
     ).all()
 
     return [

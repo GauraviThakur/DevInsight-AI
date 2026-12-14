@@ -240,8 +240,8 @@ def test_list_analyses_returns_saved_records(monkeypatch):
     assert isinstance(data[1]["created_at"], str)
 
 
-def test_list_analyses_limits_maximum_records(monkeypatch):
-    """Limit the number of returned analysis records to 100."""
+def test_list_analyses_accepts_minimum_limit(monkeypatch):
+    """Accept the minimum allowed analysis history limit of 1."""
 
     mock_db = MagicMock()
     mock_db.scalars.return_value.all.return_value = []
@@ -255,7 +255,31 @@ def test_list_analyses_limits_maximum_records(monkeypatch):
         override_get_db,
     )
 
-    response = client.get("/api/analyses?limit=500")
+    response = client.get("/api/analyses?limit=1")
+
+    assert response.status_code == 200
+
+    executed_query = mock_db.scalars.call_args[0][0]
+
+    assert executed_query._limit_clause.value == 1
+
+
+def test_list_analyses_accepts_maximum_limit(monkeypatch):
+    """Accept the maximum allowed analysis history limit of 100."""
+
+    mock_db = MagicMock()
+    mock_db.scalars.return_value.all.return_value = []
+
+    def override_get_db():
+        yield mock_db
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_db,
+        override_get_db,
+    )
+
+    response = client.get("/api/analyses?limit=100")
 
     assert response.status_code == 200
 
@@ -264,28 +288,20 @@ def test_list_analyses_limits_maximum_records(monkeypatch):
     assert executed_query._limit_clause.value == 100
 
 
-def test_list_analyses_enforces_minimum_limit(monkeypatch):
-    """Ensure the analysis history query returns at least one record."""
+def test_list_analyses_rejects_limit_above_maximum():
+    """Reject an analysis history limit greater than 100."""
 
-    mock_db = MagicMock()
-    mock_db.scalars.return_value.all.return_value = []
+    response = client.get("/api/analyses?limit=101")
 
-    def override_get_db():
-        yield mock_db
+    assert response.status_code == 422
 
-    monkeypatch.setitem(
-        app.dependency_overrides,
-        get_db,
-        override_get_db,
-    )
+
+def test_list_analyses_rejects_limit_below_minimum():
+    """Reject an analysis history limit below 1."""
 
     response = client.get("/api/analyses?limit=0")
 
-    assert response.status_code == 200
-
-    executed_query = mock_db.scalars.call_args[0][0]
-
-    assert executed_query._limit_clause.value == 1
+    assert response.status_code == 422
 
 
 def test_get_analysis_returns_saved_report(monkeypatch):
