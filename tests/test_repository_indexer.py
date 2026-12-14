@@ -15,6 +15,7 @@ from app.db.session import Base
 from app.models.entities import Project, CodeChunk
 from app.services.repository_indexer import (
     MAX_COMPRESSION_RATIO,
+    _safe_zip_path,
     index_zip_project,
 )
 
@@ -722,3 +723,40 @@ def test_index_zip_project_accepts_regular_unix_python_files():
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "",
+        "../outside.py",
+        "src/../outside.py",
+        "/absolute/path.py",
+        r"C:\project\main.py",
+        "C:/project/main.py",
+        r"\\server\share\main.py",
+        "//server/share/main.py",
+        "src//main.py",
+        "src/./main.py",
+        "src/\x00main.py",
+    ],
+)
+def test_safe_zip_path_rejects_unsafe_filenames(filename):
+    """Verify unsafe ZIP filenames are rejected."""
+
+    assert _safe_zip_path(filename) is False
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "main.py",
+        "src/main.py",
+        "src\\main.py",
+        "package/utils/helper.py",
+    ],
+)
+def test_safe_zip_path_accepts_safe_filenames(filename):
+    """Verify valid relative ZIP filenames are accepted."""
+
+    assert _safe_zip_path(filename) is True

@@ -3,6 +3,7 @@
 
 import ast
 import io
+import ntpath
 import stat
 import zipfile
 import zlib
@@ -33,13 +34,30 @@ MAX_COMPRESSION_RATIO = 100
 
 
 def _safe_zip_path(name: str) -> bool:
-    """Return true only for relative paths that do not escape the project root."""
+    """Return true only for safe relative paths inside the project root."""
 
-    path = PurePosixPath(name.replace("\\", "/"))
+    if not name or "\x00" in name:
+        return False
+
+    normalized_name = name.replace("\\", "/")
+
+    if normalized_name.startswith("/"):
+        return False
+
+    windows_path = ntpath.splitdrive(name)
+
+    if windows_path[0]:
+        return False
+
+    path_parts = normalized_name.split("/")
+
+    if any(part in {"", ".", ".."} for part in path_parts):
+        return False
+
+    path = PurePosixPath(normalized_name)
 
     return (
         not path.is_absolute()
-        and ".." not in path.parts
         and not any(part in IGNORED_PARTS for part in path.parts)
     )
 
@@ -207,7 +225,6 @@ def index_zip_project(
 
             normalized_path = path.as_posix()
 
-            # Skip duplicate paths to avoid indexing the same file twice.
             if normalized_path in processed_paths:
                 continue
 
@@ -239,8 +256,6 @@ def index_zip_project(
 
             chunks = _extract_chunks(source, normalized_path)
 
-            # Empty or whitespace-only Python files produce no chunks.
-            # They should not count toward the indexing limit.
             if not chunks:
                 continue
 
