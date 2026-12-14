@@ -265,3 +265,37 @@ def test_deduplicate_findings_preserves_findings_without_line_numbers(
     )
 
     assert len(findings) == 2
+
+
+class InvalidStructureGemini:
+    """Fake Gemini adapter returning valid JSON with invalid field types."""
+
+    is_configured = True
+
+    def generate(self, prompt: str) -> str:
+        """Return structurally invalid review data."""
+        return """
+        {
+            "summary": 123,
+            "findings": "No findings",
+            "suggested_code": null,
+            "tests": "Add tests",
+            "limitations": null
+        }
+        """
+
+
+def test_workflow_handles_invalid_ai_response_field_types():
+    """Verify invalid AI response fields are replaced with safe defaults."""
+    report = investigate_code(
+        "def hello():\n    return 'hi'\n",
+        "demo.py",
+        "general",
+        InvalidStructureGemini(),
+    )
+
+    assert isinstance(report["summary"], str)
+    assert isinstance(report["findings"], list)
+    assert isinstance(report["suggested_code"], str)
+    assert isinstance(report["tests"], list)
+    assert isinstance(report["limitations"], list)

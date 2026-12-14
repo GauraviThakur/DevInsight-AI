@@ -23,7 +23,7 @@ class InvestigationState(TypedDict, total=False):
 
 
 def _extract_json(text: str) -> dict:
-    """Extract a JSON object from a model response with defensive fallbacks."""
+    """Extract and validate a JSON object from a model response."""
 
     cleaned = text.strip()
 
@@ -50,8 +50,6 @@ def _extract_json(text: str) -> dict:
         if not isinstance(result, dict):
             raise ValueError("Model response must be a JSON object.")
 
-        return result
-
     except (json.JSONDecodeError, ValueError):
         return {
             "summary": cleaned[:3000],
@@ -62,6 +60,68 @@ def _extract_json(text: str) -> dict:
                 "Model returned invalid JSON."
             ],
         }
+
+    summary = result.get("summary")
+    findings = result.get("findings")
+    suggested_code = result.get("suggested_code")
+    tests = result.get("tests")
+    limitations = result.get("limitations")
+
+    invalid_fields = []
+
+    if not isinstance(summary, str):
+        summary = "AI review returned an invalid summary."
+        invalid_fields.append("summary")
+
+    if not isinstance(findings, list):
+        findings = []
+        invalid_fields.append("findings")
+    else:
+        findings = [
+            finding
+            for finding in findings
+            if isinstance(finding, dict)
+        ]
+
+    if not isinstance(suggested_code, str):
+        suggested_code = ""
+        invalid_fields.append("suggested_code")
+
+    if not isinstance(tests, list):
+        tests = []
+        invalid_fields.append("tests")
+    else:
+        tests = [
+            test
+            for test in tests
+            if isinstance(test, str)
+        ]
+
+    if not isinstance(limitations, list):
+        limitations = []
+        invalid_fields.append("limitations")
+    else:
+        limitations = [
+            item
+            for item in limitations
+            if isinstance(item, str)
+        ]
+
+    if invalid_fields:
+        limitations.append(
+            "Gemini returned invalid field types. "
+            "Safe defaults were applied to: "
+            + ", ".join(invalid_fields)
+            + "."
+        )
+
+    return {
+        "summary": summary,
+        "findings": findings,
+        "suggested_code": suggested_code,
+        "tests": tests,
+        "limitations": limitations,
+    }
 
 
 def _deduplicate_findings(
@@ -106,7 +166,6 @@ def _deduplicate_findings(
 
         line = finding.get("line")
 
-        # Preserve findings when we cannot confidently identify duplicates.
         if (
             not title
             or not category
@@ -227,7 +286,6 @@ Python source (untrusted input):
         if not isinstance(ai_findings, list):
             ai_findings = []
 
-        # Ignore malformed AI findings before deduplication.
         ai_findings = [
             finding
             for finding in ai_findings
