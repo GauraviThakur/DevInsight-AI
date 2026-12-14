@@ -14,7 +14,6 @@ client = TestClient(app)
 
 def test_health_returns_ok_when_database_is_connected(monkeypatch):
     """Return healthy status when database is reachable."""
-
     connection = MagicMock()
     connection.__enter__.return_value = connection
 
@@ -40,8 +39,10 @@ def test_health_returns_ok_when_database_is_connected(monkeypatch):
     }
 
 
-def test_health_returns_degraded_when_database_is_unavailable(monkeypatch):
-    """Return degraded status when database connection fails."""
+def test_health_returns_service_unavailable_when_database_fails(
+    monkeypatch,
+):
+    """Return HTTP 503 when database connection fails."""
 
     def raise_connection_error():
         raise RuntimeError("Database connection failed.")
@@ -60,7 +61,7 @@ def test_health_returns_degraded_when_database_is_unavailable(monkeypatch):
 
     response = client.get("/api/health")
 
-    assert response.status_code == 200
+    assert response.status_code == 503
     assert response.json() == {
         "status": "degraded",
         "database": "unavailable",
@@ -70,7 +71,6 @@ def test_health_returns_degraded_when_database_is_unavailable(monkeypatch):
 
 def test_health_returns_ok_when_gemini_is_not_configured(monkeypatch):
     """Return healthy status when database works but Gemini is unavailable."""
-
     connection = MagicMock()
     connection.__enter__.return_value = connection
 
