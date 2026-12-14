@@ -299,3 +299,71 @@ def test_workflow_handles_invalid_ai_response_field_types():
     assert isinstance(report["suggested_code"], str)
     assert isinstance(report["tests"], list)
     assert isinstance(report["limitations"], list)
+
+
+class InvalidFindingStructureGemini:
+    """Fake Gemini adapter returning findings with invalid field types."""
+
+    is_configured = True
+
+    def generate(self, prompt: str) -> str:
+        """Return a review containing malformed and valid findings."""
+        return """
+        {
+            "summary": "Review completed.",
+            "findings": [
+                {
+                    "title": 123,
+                    "severity": "unknown",
+                    "category": "reliability",
+                    "explanation": "Invalid title and severity.",
+                    "recommendation": "Fix the issue.",
+                    "line": "five"
+                },
+                {
+                    "title": "Potential reliability issue",
+                    "severity": "medium",
+                    "category": "reliability",
+                    "explanation": "A possible runtime issue.",
+                    "recommendation": "Add validation.",
+                    "line": 2
+                }
+            ],
+            "suggested_code": "",
+            "tests": [],
+            "limitations": []
+        }
+        """
+
+
+def test_workflow_discards_ai_findings_with_invalid_structure():
+    """Verify malformed AI findings are discarded."""
+    report = investigate_code(
+        "def hello():\n    return 'hi'\n",
+        "demo.py",
+        "general",
+        InvalidFindingStructureGemini(),
+    )
+
+    ai_findings = [
+        finding
+        for finding in report["findings"]
+        if finding.get("title") == "Potential reliability issue"
+    ]
+
+    assert len(ai_findings) == 1
+    assert all(
+        isinstance(finding.get("title"), str)
+        and isinstance(finding.get("severity"), str)
+        and isinstance(finding.get("category"), str)
+        and isinstance(finding.get("explanation"), str)
+        and isinstance(finding.get("recommendation"), str)
+        and (
+            finding.get("line") is None
+            or (
+                isinstance(finding.get("line"), int)
+                and not isinstance(finding.get("line"), bool)
+            )
+        )
+        for finding in report["findings"]
+    )

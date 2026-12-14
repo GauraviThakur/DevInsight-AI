@@ -22,6 +22,44 @@ class InvestigationState(TypedDict, total=False):
     final_report: dict
 
 
+def _is_valid_ai_finding(finding: dict) -> bool:
+    """Validate the structure and field types of an AI-generated finding."""
+
+    required_string_fields = (
+        "title",
+        "severity",
+        "category",
+        "explanation",
+        "recommendation",
+    )
+
+    for field in required_string_fields:
+        value = finding.get(field)
+
+        if not isinstance(value, str) or not value.strip():
+            return False
+
+    valid_severities = {
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "info",
+    }
+
+    if finding["severity"].casefold() not in valid_severities:
+        return False
+
+    line = finding.get("line")
+
+    if line is not None and (
+        not isinstance(line, int) or isinstance(line, bool)
+    ):
+        return False
+
+    return True
+
+
 def _extract_json(text: str) -> dict:
     """Extract and validate a JSON object from a model response."""
 
@@ -77,11 +115,17 @@ def _extract_json(text: str) -> dict:
         findings = []
         invalid_fields.append("findings")
     else:
+        original_count = len(findings)
+
         findings = [
             finding
             for finding in findings
             if isinstance(finding, dict)
+            and _is_valid_ai_finding(finding)
         ]
+
+        if len(findings) < original_count:
+            invalid_fields.append("finding entries")
 
     if not isinstance(suggested_code, str):
         suggested_code = ""
@@ -109,7 +153,7 @@ def _extract_json(text: str) -> dict:
 
     if invalid_fields:
         limitations.append(
-            "Gemini returned invalid field types. "
+            "Gemini returned invalid field types or structures. "
             "Safe defaults were applied to: "
             + ", ".join(invalid_fields)
             + "."
