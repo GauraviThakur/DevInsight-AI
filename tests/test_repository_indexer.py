@@ -12,7 +12,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.session import Base
 from app.models.entities import Project, CodeChunk
-from app.services.repository_indexer import index_zip_project
+from app.services.repository_indexer import (
+    MAX_COMPRESSION_RATIO,
+    index_zip_project,
+)
 
 
 def test_index_zip_project_rejects_invalid_zip():
@@ -694,6 +697,57 @@ def test_index_zip_project_skips_duplicate_file_paths():
             assert chunks[0].file_path == "src/calculator.py"
             assert chunks[0].symbol == "add"
             assert "return a + b" in chunks[0].content
+
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def test_index_zip_project_rejects_excessive_compression_ratio():
+    """Verify ZIP entries exceeding the compression ratio limit are rejected."""
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    SessionLocal = sessionmaker(bind=engine)
+
+    archive_buffer = io.BytesIO()
+
+    # Highly repetitive content compresses to a very small ZIP entry.
+    large_content = "A" * 200_000
+
+    with zipfile.ZipFile(
+        archive_buffer,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+    ) as archive:
+        archive.writestr("src/compressed.py", large_content)
+
+        info = archive.getinfo("src/compressed.py")
+
+    # Confirm that the test archive really exceeds our configured limit.
+    assert info.file_size / info.compress_size > MAX_COMPRESSION_RATIO
+
+    archive_bytes = archive_buffer.getvalue()
+
+    gemini = MagicMock()
+    gemini.is_configured = False
+
+    try:
+        with SessionLocal() as db:
+            with pytest.raises(
+                ValueError,
+                match="maximum compression ratio",
+            ):
+                index_zip_project(
+                    db=db,
+                    archive_bytes=archive_bytes,
+                    project_name="Compression Ratio Test",
+                    gemini=gemini,
+                )
+
+            assert db.query(Project).count() == 0
+            assert db.query(CodeChunk).count() == 0
 
     finally:
         Base.metadata.drop_all(engine)

@@ -28,6 +28,7 @@ IGNORED_PARTS = {
 
 MAX_UNCOMPRESSED_ARCHIVE_SIZE = 50 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 1000
+MAX_COMPRESSION_RATIO = 100
 
 
 def _safe_zip_path(name: str) -> bool:
@@ -129,6 +130,23 @@ def index_zip_project(
             raise ValueError(
                 "ZIP archive exceeds the maximum total uncompressed size of 50 MB."
             )
+
+        for info in archive_entries:
+            if info.file_size == 0:
+                continue
+
+            if info.compress_size == 0:
+                raise ValueError(
+                    "ZIP archive contains an entry with an invalid compression ratio."
+                )
+
+            compression_ratio = info.file_size / info.compress_size
+
+            if compression_ratio > MAX_COMPRESSION_RATIO:
+                raise ValueError(
+                    "ZIP archive exceeds the maximum compression ratio of "
+                    f"{MAX_COMPRESSION_RATIO}:1."
+                )
 
         project = Project(
             name=project_name[:160],
