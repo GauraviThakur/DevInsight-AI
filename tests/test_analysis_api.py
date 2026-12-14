@@ -137,8 +137,8 @@ def test_analyze_snippet_rejects_negative_project_id():
     assert response.status_code == 422
 
 
-def test_analyze_snippet_returns_500_when_analysis_fails(monkeypatch):
-    """Return HTTP 500 when the analysis service raises an exception."""
+def test_analyze_snippet_returns_500_when_analysis_fails(monkeypatch, caplog):
+    """Log analysis failures and return a safe HTTP 500 response."""
 
     def override_get_db():
         yield MagicMock()
@@ -164,18 +164,27 @@ def test_analyze_snippet_returns_500_when_analysis_fails(monkeypatch):
         raise_analysis_error,
     )
 
-    response = client.post(
-        "/api/analyze",
-        json={
-            "code": "print('Hello World')",
-            "filename": "example.py",
-        },
-    )
+    with caplog.at_level("ERROR", logger=analysis.__name__):
+        response = client.post(
+            "/api/analyze",
+            json={
+                "code": "print('Hello World')",
+                "filename": "example.py",
+            },
+        )
 
     assert response.status_code == 500
     assert response.json() == {
         "detail": "Analysis failed: RuntimeError"
     }
+
+    assert "Code analysis failed." in caplog.text
+
+    assert any(
+        record.exc_info is not None
+        for record in caplog.records
+        if record.name == analysis.__name__
+    )
 
 
 def test_list_analyses_returns_saved_records(monkeypatch):
