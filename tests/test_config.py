@@ -51,6 +51,44 @@ def test_settings_reject_invalid_app_environment():
         Settings(app_env="prodution")
 
 
+def test_settings_accept_valid_cors_origin():
+    """Accept a valid HTTP CORS origin."""
+    settings = Settings(cors_origins="http://localhost:8000")
+
+    assert settings.allowed_origins == ["http://localhost:8000"]
+
+
+def test_settings_accept_multiple_cors_origins():
+    """Accept multiple valid CORS origins."""
+    settings = Settings(
+        cors_origins="http://localhost:8000, https://example.com"
+    )
+
+    assert settings.allowed_origins == [
+        "http://localhost:8000",
+        "https://example.com",
+    ]
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "ftp://example.com",
+        "http://",
+        "http://example.com/path",
+        "http://example.com?query=1",
+        "http://user:password@example.com",
+        "http://example.com:invalid",
+        "http://example.com:0",
+    ],
+)
+def test_settings_reject_invalid_cors_origins(origin):
+    """Reject malformed or unsafe CORS origins."""
+    with pytest.raises(ValidationError):
+        Settings(cors_origins=origin)
+
+
 @pytest.mark.parametrize("dimensions", [0, -1])
 def test_settings_reject_invalid_embedding_dimensions(dimensions):
     """Reject zero or negative embedding dimensions."""

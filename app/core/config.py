@@ -3,6 +3,7 @@
 
 from functools import lru_cache
 from logging import getLevelNamesMapping
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -54,6 +55,53 @@ class Settings(BaseSettings):
             )
 
         return normalized_value
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_cors_origins(cls, value: str) -> str:
+        """Validate configured CORS origins."""
+        origins = [
+            origin.strip()
+            for origin in value.split(",")
+            if origin.strip()
+        ]
+
+        for origin in origins:
+            if "*" in origin:
+                raise ValueError(
+                    "Wildcard CORS origins are not allowed."
+                )
+
+            if any(character.isspace() for character in origin):
+                raise ValueError(
+                    f"Invalid CORS origin: {origin}"
+                )
+
+            try:
+                parsed_origin = urlsplit(origin)
+                hostname = parsed_origin.hostname
+                port = parsed_origin.port
+            except ValueError as exc:
+                raise ValueError(
+                    f"Invalid CORS origin: {origin}"
+                ) from exc
+
+            if (
+                parsed_origin.scheme not in {"http", "https"}
+                or not parsed_origin.netloc
+                or not hostname
+                or parsed_origin.username is not None
+                or parsed_origin.password is not None
+                or parsed_origin.path
+                or parsed_origin.query
+                or parsed_origin.fragment
+                or port == 0
+            ):
+                raise ValueError(
+                    f"Invalid CORS origin: {origin}"
+                )
+
+        return ",".join(origins)
 
     @field_validator("log_level")
     @classmethod
