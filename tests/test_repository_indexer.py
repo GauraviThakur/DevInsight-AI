@@ -115,6 +115,42 @@ def test_index_zip_project_stores_python_chunks():
         engine.dispose()
 
 
+def test_index_zip_project_normalizes_windows_style_paths():
+    """Verify Windows-style ZIP paths are stored using POSIX separators."""
+
+    engine, SessionLocal = _create_database()
+    archive_buffer = io.BytesIO()
+
+    with zipfile.ZipFile(archive_buffer, "w") as archive:
+        archive.writestr(
+            r"src\calculator.py",
+            "def add(a, b):\n    return a + b\n",
+        )
+
+    try:
+        with SessionLocal() as db:
+            project = index_zip_project(
+                db=db,
+                archive_bytes=archive_buffer.getvalue(),
+                project_name="Windows Path Test",
+                gemini=_create_gemini(),
+            )
+
+            chunks = (
+                db.query(CodeChunk)
+                .filter(CodeChunk.project_id == project.id)
+                .all()
+            )
+
+            assert len(chunks) == 1
+            assert chunks[0].file_path == "src/calculator.py"
+            assert chunks[0].symbol == "add"
+
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
 def test_index_zip_project_rejects_archive_without_python_files():
     """Verify that an archive without Python files is rejected."""
 
@@ -752,7 +788,7 @@ def test_safe_zip_path_rejects_unsafe_filenames(filename):
     [
         "main.py",
         "src/main.py",
-        "src\\main.py",
+        r"src\main.py",
         "package/utils/helper.py",
     ],
 )

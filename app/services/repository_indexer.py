@@ -218,7 +218,9 @@ def index_zip_project(
             if _is_zip_directory(info) or not _safe_zip_path(info.filename):
                 continue
 
-            path = PurePosixPath(info.filename)
+            # Normalize Windows-style separators before processing the path.
+            normalized_name = info.filename.replace("\\", "/")
+            path = PurePosixPath(normalized_name)
 
             if path.suffix.lower() not in ALLOWED_SUFFIXES:
                 continue
