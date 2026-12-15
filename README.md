@@ -1,141 +1,339 @@
-# DevInsight AI — Intelligent Code Intelligence Platform
+# DevInsight AI – Intelligent Code Intelligence Platform
 
-DevInsight AI is a production-oriented portfolio application for reviewing Python code and investigating Python repositories. It combines deterministic static analysis, Gemini-powered explanations, a LangGraph workflow, and retrieval-augmented generation (RAG) over an uploaded codebase.
+DevInsight AI is an AI-assisted Python code intelligence platform that helps developers understand, review and investigate Python source code and repositories.
 
-## What it does
+It combines deterministic static analysis, Retrieval-Augmented Generation (RAG), Google's Gemini models and LangGraph orchestration to generate structured code-review reports.
 
-- Analyze pasted Python snippets.
-- Upload a `.zip` Python repository for indexing.
-- Parse Python files with `ast` without executing them.
-- Identify syntax errors, risky patterns, long functions, broad exception handling, and other review signals.
-- Retrieve relevant code chunks from the indexed repository.
-- Run a LangGraph investigation workflow that combines static findings, retrieved context, and Gemini.
-- Return structured findings, explanations, suggested fixes, and test ideas.
-- Browse previous analyses and indexed project files.
-- Expose documented FastAPI endpoints and a simple web UI.
+## Key Features
 
-> Safety boundary: uploaded code is treated as untrusted data. DevInsight AI does **not** execute uploaded code, install uploaded dependencies, or apply generated patches. Treat AI findings as suggestions requiring human review. Do not upload secrets, credentials, private keys, or confidential source code to a third-party model.
+- **Code Analysis:** Analyze Python code snippets directly through the web interface.
+- **Repository Upload:** Upload ZIP archives containing Python projects for indexing.
+- **Static Analysis:** Use Python's AST module to identify syntax errors, risky patterns, long functions and other code-review signals without executing source code.
+- **Repository Indexing:** Extract Python functions, classes and module-level code into searchable chunks.
+- **AI-Powered Review:** Use Google Gemini to generate explanations, recommendations, suggested code and test ideas.
+- **RAG-Based Context Retrieval:** Retrieve relevant repository code using embedding similarity, with keyword matching as a fallback.
+- **LangGraph Workflow:** Orchestrate static analysis, AI review and report generation through a structured workflow.
+- **Analysis History:** Store and retrieve previous analysis reports.
+- **Web Interface and API:** Access functionality through a FastAPI backend and browser-based interface.
 
-## Architecture
+## Technology Stack
+
+| Area | Technologies |
+|---|---|
+| Backend | Python, FastAPI |
+| AI Model | Google Gemini |
+| Agent Workflow | LangGraph |
+| RAG | Embeddings, cosine similarity, keyword fallback |
+| Static Analysis | Python AST |
+| Database | PostgreSQL |
+| Vector Support | pgvector |
+| ORM | SQLAlchemy |
+| Frontend | HTML, CSS, JavaScript |
+| Documentation | Sphinx, Read the Docs theme |
+| Deployment | Docker, Docker Compose |
+| Testing | pytest, pytest-cov |
+
+## Architecture Overview
 
 ```text
-Browser (HTML/CSS/JS)
-        |
-        v
-FastAPI routes ---------------------- PostgreSQL + pgvector
-        |                                      ^
-        v                                      |
-LangGraph investigation workflow              |
-   |                                           |
-   +-- Python AST/static checks                |
-   +-- Gemini generation + embeddings --------+
-   +-- RAG retrieval over indexed code chunks
-        |
-        v
-Structured analysis report + history
+                  Browser
+                     |
+                     v
+              FastAPI Application
+                     |
+          +----------+----------+
+          |                     |
+          v                     v
+    Code Analysis         Repository Upload
+          |                     |
+          v                     v
+    Static Analyzer       ZIP Validation
+          |                     |
+          |               Python Chunking
+          |                     |
+          |               Embeddings
+          |                     |
+          |                     v
+          |              PostgreSQL
+          |              + pgvector
+          |                     |
+          +----------+----------+
+                     |
+                     v
+              LangGraph Workflow
+                     |
+          +----------+----------+
+          |          |          |
+          v          v          v
+       Static      Gemini     Context
+      Findings     Review    Retrieval
+          |          |          |
+          +----------+----------+
+                     |
+                     v
+              Combined Report
+                     |
+                     v
+               PostgreSQL
 ```
 
-## Quick start (Docker — recommended)
+## How It Works
 
-Requirements: Docker Desktop with Compose and a Gemini API key.
+### 1. Code Analysis
 
-1. Copy `.env.example` to `.env`.
-2. Set `GEMINI_API_KEY` in `.env`.
-3. From this directory run:
+Users submit Python source code through the application. The static analyzer parses the code using Python's AST module and generates deterministic findings without executing the submitted source.
 
-   ```bash
+### 2. Repository Indexing
+
+Users can upload a ZIP archive containing a Python repository.
+
+The indexing service:
+
+- Validates archive paths and file entries.
+- Applies upload, archive-size and file-count limits.
+- Processes eligible `.py` files.
+- Extracts functions, classes and module-level code into chunks.
+- Generates Gemini embeddings when the model is configured.
+- Stores code chunks and available embeddings in PostgreSQL.
+
+### 3. Context Retrieval
+
+When a repository is selected for investigation, the RAG service retrieves relevant code chunks.
+
+It uses cosine similarity between embeddings when available. If vector retrieval is unavailable or fails, it falls back to keyword-based matching.
+
+### 4. AI Investigation
+
+LangGraph coordinates three workflow nodes:
+
+1. **Static Analysis:** Collects deterministic findings.
+2. **AI Review:** Sends the source code, static findings and relevant repository context to Gemini.
+3. **Report Combination:** Combines findings, removes duplicates and prepares the final report.
+
+The resulting report can include explanations, severity levels, recommendations, suggested code, test ideas, references and limitations.
+
+## Safety and Security
+
+DevInsight AI treats uploaded source code as untrusted input.
+
+- Uploaded Python files are not executed.
+- ZIP contents are processed in memory rather than extracted to disk.
+- ZIP paths and archive entries are validated.
+- Upload and archive processing limits are enforced.
+- AI-generated findings and recommendations are suggestions and require human review.
+- Do not submit confidential source code, credentials or secrets to an external AI provider without appropriate authorization.
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.12
+- Docker Desktop and Docker Compose (for containerized setup)
+- A Google Gemini API key for AI-powered reviews
+- PostgreSQL with pgvector support (for local development)
+
+### Option 1: Run with Docker
+
+1. Clone the repository:
+
+   ```powershell
+   git clone https://github.com/GauraviThakur/DevInsight-AI.git
+   cd DevInsight-AI
+   ```
+
+2. Create the environment file:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+3. Update `.env` with your Gemini API key and a secure database password.
+
+4. Start the application:
+
+   ```powershell
    docker compose up --build
    ```
 
-4. Open <http://localhost:8000>.
-5. API documentation: <http://localhost:8000/docs>.
+5. Open the application:
 
-The Compose stack starts PostgreSQL with the pgvector extension and the FastAPI application. Database tables are created automatically on application startup.
+   - Web application: http://localhost:8000
+   - Swagger API documentation: http://localhost:8000/docs
 
-## Run locally in VS Code (without Docker)
+Docker Compose starts the FastAPI application and PostgreSQL database with pgvector support.
 
-Requirements: Python 3.11+ and PostgreSQL 16+ with pgvector installed.
+### Option 2: Run Locally
 
-```powershell
-# Windows PowerShell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-Copy-Item .env.example .env
-# Edit .env with your Gemini API key and PostgreSQL connection details
-uvicorn app.main:app --reload
-```
+1. Create and activate a virtual environment:
 
-Open <http://localhost:8000>.
+   ```powershell
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   ```
 
-If PowerShell blocks activation, run:
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\.venv\Scripts\Activate.ps1
-```
+2. Install application dependencies:
+
+   ```powershell
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements.txt
+   ```
+
+   For development and testing, install the development dependencies instead:
+
+   ```powershell
+   python -m pip install -r requirements-dev.txt
+   ```
+
+3. Configure the environment:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+4. Update `.env` with:
+   - `DATABASE_URL`
+   - `GEMINI_API_KEY`
+   - Other application settings as required.
+
+5. Ensure PostgreSQL is running and the pgvector extension is available in the configured database.
+
+6. Start the application:
+
+   ```powershell
+   uvicorn app.main:app --reload
+   ```
+
+7. Open http://localhost:8000.
 
 ## Configuration
 
-| Variable | Purpose | Default |
+Application configuration is loaded from environment variables or the `.env` file.
+
+| Variable | Default | Description |
 |---|---|---|
-| `APP_NAME` | Application title | `DevInsight AI` |
-| `APP_ENV` | Environment label | `development` |
-| `DATABASE_URL` | PostgreSQL SQLAlchemy URL | local dev database |
-| `GEMINI_API_KEY` | Gemini API key | required for AI features |
-| `GEMINI_MODEL` | Generation model | `gemini-2.5-flash` |
-| `GEMINI_EMBEDDING_MODEL` | Embedding model | `gemini-embedding-001` |
-| `EMBEDDING_DIMENSIONS` | Vector size | `768` |
-| `MAX_UPLOAD_MB` | Maximum ZIP upload size | `20` |
-| `MAX_FILES_PER_PROJECT` | Maximum indexed source files | `300` |
-| `CORS_ORIGINS` | Allowed browser origins | `http://localhost:8000` |
+| `APP_NAME` | `DevInsight AI` | Application name |
+| `APP_ENV` | `development` | Environment: development, testing or production |
+| `DATABASE_URL` | Local PostgreSQL URL | Database connection string |
+| `GEMINI_API_KEY` | Empty | Gemini API credentials |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Text generation model |
+| `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001` | Embedding model |
+| `EMBEDDING_DIMENSIONS` | `768` | Embedding vector dimensions |
+| `MAX_UPLOAD_MB` | `20` | Maximum uploaded ZIP size in MB |
+| `MAX_FILES_PER_PROJECT` | `300` | Maximum Python files indexed per project |
+| `CORS_ORIGINS` | `http://localhost:8000` | Allowed CORS origins |
+| `LOG_LEVEL` | `INFO` | Application logging level |
 
-Gemini model availability and free-tier limits vary by account, region and date. If a model is unavailable to your account, update the model names in `.env`.
+Docker Compose also uses `POSTGRES_PASSWORD` for database configuration. Set a secure value in `.env` before running the application.
 
-## API overview
+Gemini model availability, API quotas and pricing depend on Google's current service terms.
 
-- `GET /api/health` — health and configuration status.
-- `POST /api/analyze` — analyze a pasted Python snippet.
-- `POST /api/projects/upload` — upload and index a ZIP repository.
-- `GET /api/projects` — list indexed projects.
-- `GET /api/projects/{project_id}/files` — list indexed files.
-- `POST /api/projects/{project_id}/analyze` — analyze code with repository context.
-- `GET /api/analyses` — list recent analyses.
-- `GET /api/analyses/{analysis_id}` — retrieve an analysis.
+## API Overview
 
-Interactive OpenAPI docs are available at `/docs`.
+The application exposes REST API endpoints through FastAPI.
 
-## Development and quality
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Health check |
+| POST | `/api/analyze` | Analyze Python source code |
+| POST | `/api/projects/upload` | Upload and index a ZIP repository |
+| GET | `/api/projects` | List indexed projects |
+| GET | `/api/projects/{project_id}/files` | List indexed project files |
+| POST | `/api/projects/{project_id}/analyze` | Analyze code with repository context |
+| GET | `/api/analyses` | List previous analyses |
+| GET | `/api/analyses/{analysis_id}` | Retrieve an analysis report |
 
-```bash
-pytest -q
-python -m sphinx -b html docs/source docs/build/html
+Interactive API documentation is available at:
+
+http://localhost:8000/docs
+
+## Testing
+
+Install the development dependencies:
+
+```powershell
+python -m pip install -r requirements-dev.txt
 ```
 
-The test suite uses mocks for external Gemini calls. It does not require a Gemini API key for unit tests.
+Run the test suite:
 
-## Project structure
+```powershell
+pytest -q
+```
+
+Generate a test coverage report:
+
+```powershell
+pytest --cov=app --cov-report=term-missing
+```
+
+Tests are designed to validate application behavior without requiring live Gemini API calls for every test.
+
+## Documentation
+
+Install documentation dependencies:
+
+```powershell
+python -m pip install -r docs/requirements.txt
+```
+
+Build the Sphinx documentation:
+
+```powershell
+python -m sphinx -E -a -b html docs/source docs/build/html
+```
+
+Open the generated documentation:
+
+```powershell
+Start-Process docs/build/html/index.html
+```
+
+## Project Structure
 
 ```text
-devinsight_ai/
-├── app/
-│   ├── api/routes/       # HTTP endpoints
-│   ├── core/             # settings, logging
-│   ├── db/               # database setup
-│   ├── models/           # SQLAlchemy models
-│   ├── schemas/          # API contracts
-│   ├── services/         # analysis, indexing, RAG, Gemini
-│   ├── agents/           # LangGraph workflow
-│   ├── static/           # CSS and browser JavaScript
-│   ├── templates/        # Jinja2 pages
-│   └── main.py
-├── docs/                 # Sphinx documentation
-├── tests/
-├── Dockerfile
-├── docker-compose.yml
-└── requirements.txt
+DevInsight_AI/
+|
+|-- app/
+|   |-- agents/
+|   |-- api/
+|   |   |-- routes/
+|   |-- core/
+|   |-- db/
+|   |-- models/
+|   |-- schemas/
+|   |-- services/
+|   |-- static/
+|   |-- templates/
+|   |-- main.py
+|
+|-- docs/
+|   |-- requirements.txt
+|   |-- source/
+|   |-- build/
+|
+|-- tests/
+|-- sql/
+|-- .env.example
+|-- .gitignore
+|-- Dockerfile
+|-- docker-compose.yml
+|-- requirements.txt
+|-- requirements-dev.txt
+|-- README.md
 ```
 
-## Important production-hardening work before real enterprise deployment
+## Production Considerations
 
-This is a complete runnable portfolio baseline, not a certified enterprise product. Before handling real customer code, add authentication/authorization, tenant isolation, encrypted object storage, malware scanning, audit retention policies, rate limiting, secret scanning, model-provider governance, and an isolated execution service if code execution is ever introduced. Keep uploaded code read-only by default.
+DevInsight AI is a portfolio-oriented application and a foundation for further development. Before production deployment, additional controls should be considered, including:
+
+- User authentication and authorization.
+- Tenant isolation and access controls.
+- Rate limiting and API abuse protection.
+- Secret scanning and sensitive-data handling.
+- Audit logging and data-retention policies.
+- Secure database and secret management.
+- Monitoring, backups and operational alerting.
+
+## Project Goal
+
+The goal of DevInsight AI is to demonstrate practical application development using Python, FastAPI, generative AI, RAG, LangGraph, PostgreSQL and secure source-code processing in an integrated software project.
